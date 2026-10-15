@@ -19,6 +19,7 @@ coverage/
 
 # Database data
 data/
+*.dump
 
 # OS files
 .DS_Store

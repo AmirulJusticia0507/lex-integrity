@@ -198,12 +198,12 @@ async function bm25Search(userQuery, limit = 20) {
     `SELECT rule_code, regime, category, title,
             LEFT(content, 1200) AS content,
             ts_rank_cd(
-              to_tsvector('indonesian', COALESCE(title,'') || ' ' || COALESCE(content,'')),
+              to_tsvector('indonesian', left(COALESCE(title,'') || ' ' || COALESCE(content,''), 50000)),
               to_tsquery('indonesian', $1)
             ) AS similarity,
             'rule' AS source_type
      FROM rules
-     WHERE to_tsvector('indonesian', COALESCE(title,'') || ' ' || COALESCE(content,''))
+     WHERE to_tsvector('indonesian', left(COALESCE(title,'') || ' ' || COALESCE(content,''), 50000))
            @@ to_tsquery('indonesian', $1)
         OR title ILIKE $2
      ORDER BY similarity DESC

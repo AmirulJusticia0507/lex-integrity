@@ -63,7 +63,11 @@ CREATE TABLE IF NOT EXISTS rules (
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_rules_rule_code ON rules(rule_code);
 CREATE INDEX IF NOT EXISTS idx_rules_title ON rules USING GIN (to_tsvector('indonesian', title));
-CREATE INDEX IF NOT EXISTS idx_rules_content ON rules USING GIN (to_tsvector('indonesian', content));
+-- NOTE: content bisa >1MB (UU Jepang 3jt karakter). to_tsvector() hard-limit
+-- 1048575 bytes, jadi index full-content selalu gagal dengan
+-- "string is too long for tsvector". Index hanya 50000 karakter pertama;
+-- isi penuh tetap tersimpan di kolom content.
+CREATE INDEX IF NOT EXISTS idx_rules_content ON rules USING GIN (to_tsvector('indonesian', left(COALESCE(content, ''), 50000)));
 CREATE INDEX IF NOT EXISTS idx_rules_regime ON rules(regime);
 CREATE INDEX IF NOT EXISTS idx_rules_category ON rules(category);
 CREATE INDEX IF NOT EXISTS idx_rules_is_active ON rules(is_active);
@@ -145,7 +149,9 @@ SELECT
     source,
     publish_date,
     is_active,
-    to_tsvector('indonesian', COALESCE(title, '') || ' ' || COALESCE(content, '') || ' ' || COALESCE(regime, '') || ' ' || COALESCE(category, '')) AS search_vector
+    -- left(..., 50000): hindari "string is too long for tsvector" (limit 1MB)
+    -- pada dokumen besar (mis. UU Jepang jutaan karakter).
+    to_tsvector('indonesian', left(COALESCE(title, '') || ' ' || COALESCE(content, '') || ' ' || COALESCE(regime, '') || ' ' || COALESCE(category, ''), 50000)) AS search_vector
 FROM rules
 WHERE is_active = true;
 

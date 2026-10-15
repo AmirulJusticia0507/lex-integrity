@@ -84,10 +84,10 @@ async function bm25Search(query, limit = 5) {
   const tsQuery = terms.map(t => `${t}:*`).join(' | ');
   const { rows } = await pool.query(`
     SELECT rule_code, regime, category, title, LEFT(content, 1200) AS content,
-           ts_rank_cd(to_tsvector('indonesian', COALESCE(title,'') || ' ' || COALESCE(content,'')),
+           ts_rank_cd(to_tsvector('indonesian', left(COALESCE(title,'') || ' ' || COALESCE(content,''), 50000)),
                       to_tsquery('indonesian', $1)) AS similarity
     FROM rules
-    WHERE to_tsvector('indonesian', COALESCE(title,'') || ' ' || COALESCE(content,''))
+    WHERE to_tsvector('indonesian', left(COALESCE(title,'') || ' ' || COALESCE(content,''), 50000))
           @@ to_tsquery('indonesian', $1)
     ORDER BY similarity DESC LIMIT $2
   `, [tsQuery, limit]);
