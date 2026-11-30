@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useReducer, useCallback } from 'react';
 import axios from 'axios';
+import { cacheRules, getCachedRule, getCachedRules } from '../utils/offlineRules';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3000';
 
@@ -73,8 +74,24 @@ function RuleProvider({ children }) {
       const response = await axios.get(`${API_BASE_URL}/api/rules?${queryParams.toString()}`);
       dispatch({ type: 'SET_RULES', payload: response.data.data });
       dispatch({ type: 'SET_PAGINATION', payload: response.data.pagination });
+      cacheRules(response.data.data);
+      return response.data.data;
     } catch (error) {
-      dispatch({ type: 'SET_ERROR', payload: error.message });
+      const cached = await getCachedRules();
+      if (cached.length) {
+        const search = String(params.search || '').toLowerCase();
+        const filtered = cached.filter((rule) => {
+          const text = [rule.rule_code, rule.title, rule.name, rule.content, rule.regime, rule.category, rule.number, rule.year].join(' ').toLowerCase();
+          return (!search || text.includes(search))
+            && (!params.regime || String(rule.regime || '').toLowerCase().includes(String(params.regime).toLowerCase()))
+            && (!params.number || String(rule.number || '').includes(String(params.number)))
+            && (!params.year || String(rule.year || '').includes(String(params.year)))
+            && (!params.category || params.category === 'all' || String(rule.category || '').toLowerCase() === String(params.category).toLowerCase())
+            && (!params.is_active || rule.is_active !== false);
+        });
+        dispatch({ type: 'SET_RULES', payload: filtered });
+        dispatch({ type: 'SET_PAGINATION', payload: { total: filtered.length, page: 1, limit: filtered.length, totalPages: 1, offline: true } });
+      } else dispatch({ type: 'SET_ERROR', payload: 'Tidak dapat terhubung ke server dan belum ada data offline tersimpan.' });
     }
   }, []);
   
@@ -82,8 +99,11 @@ function RuleProvider({ children }) {
     dispatch({ type: 'SET_LOADING', payload: true });
     try {
       const response = await axios.get(`${API_BASE_URL}/api/rules/${ruleCode}`);
+      cacheRules([response.data.data]);
       return response.data.data;
     } catch (error) {
+      const cached = await getCachedRule(ruleCode);
+      if (cached) return cached;
       dispatch({ type: 'SET_ERROR', payload: error.message });
       throw error;
     }
@@ -142,8 +162,16 @@ function RuleProvider({ children }) {
       });
       const response = await axios.get(`${API_BASE_URL}/api/rules?${queryParams.toString()}`);
       dispatch({ type: 'SET_SEARCH_RESULTS', payload: response.data.data });
+      cacheRules(response.data.data);
     } catch (error) {
-      dispatch({ type: 'SET_ERROR', payload: error.message });
+      const cached = await getCachedRules();
+      const search = String(query || '').toLowerCase();
+      const matches = cached.filter((rule) => {
+        const text = [rule.rule_code, rule.title, rule.name, rule.content, rule.regime, rule.category, rule.number, rule.year].join(' ').toLowerCase();
+        return (!search || text.includes(search))
+          && Object.entries(filters).every(([key, value]) => !value || value === 'all' || typeof value === 'object' || String(rule[key] ?? '').toLowerCase().includes(String(value).toLowerCase()));
+      });
+      dispatch({ type: 'SET_SEARCH_RESULTS', payload: matches.slice(0, 100) });
     } finally {
       dispatch({ type: 'SET_LOADING', payload: false });
     }

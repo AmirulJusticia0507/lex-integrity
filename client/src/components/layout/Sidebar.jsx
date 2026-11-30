@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { FileText, AlertTriangle, TrendingUp, Users, BarChart2, Search, Grid, Database, Settings, Info, Moon, Sun, UserCircle, ChevronDown, LogIn, KeyRound, ShieldCheck, LogOut, ChevronLeft, ChevronRight, Menu, MessageSquare, Plus, Trash2, Clock, ScrollText, Brain, X } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import Swal from 'sweetalert2';
+import OfflineStatus from './OfflineStatus';
 
 export const Sidebar = () => {
   const location = useLocation();
@@ -233,6 +234,9 @@ export const Sidebar = () => {
 
   return (
     <>
+      <div className="fixed bottom-3 right-3 z-[60] rounded-lg border border-gray-200 bg-white/95 p-2 shadow-lg dark:border-gray-700 dark:bg-gray-800/95">
+        <OfflineStatus />
+      </div>
       {/* Backdrop mobile */}
       {mobileOpen && (
         <div

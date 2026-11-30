@@ -28,6 +28,8 @@ const LoginPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [online, setOnline] = useState(navigator.onLine);
+  const [offlineSessionAvailable] = useState(() => Boolean(localStorage.getItem('lex_auth_user') && localStorage.getItem('lex_auth_token')));
   const googleHandled = useRef(false);
 
   // 2FA state (OTP WhatsApp)
@@ -143,6 +145,21 @@ const LoginPage = () => {
       setIsLoading(false);
     }
   };
+
+  const continueOffline = () => {
+    if (!offlineSessionAvailable) return;
+    navigate('/', { replace: true });
+  };
+
+  useEffect(() => {
+    const syncNetwork = () => setOnline(navigator.onLine);
+    window.addEventListener('online', syncNetwork);
+    window.addEventListener('offline', syncNetwork);
+    return () => {
+      window.removeEventListener('online', syncNetwork);
+      window.removeEventListener('offline', syncNetwork);
+    };
+  }, []);
 
   const handleSendOtp = async (e) => {
     e.preventDefault();
@@ -459,6 +476,13 @@ const LoginPage = () => {
                 )}
               </button>
             </form>
+            )}
+
+            {!requires2fa && offlineSessionAvailable && (
+              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
+                <p className="text-sm text-amber-800 dark:text-amber-200">{online ? 'Sesi login tersimpan di browser ini.' : 'Koneksi offline. Lanjutkan dengan sesi tersimpan untuk membaca data lokal.'}</p>
+                <button type="button" onClick={continueOffline} className="mt-2 w-full rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">{online ? 'Lanjutkan dengan sesi tersimpan' : 'Lanjutkan offline'}</button>
+              </div>
             )}
 
             {!requires2fa && (
