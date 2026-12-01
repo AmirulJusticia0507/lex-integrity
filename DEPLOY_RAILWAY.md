@@ -48,14 +48,26 @@ DATABASE_URL=xxx npm run seed --prefix server
 ```
 
 ---
-## OAuth2/Keycloak produksi
+## OAuth2/Keycloak di Railway
 
-Keycloak development di Compose memakai `http://localhost:8080` dan hanya dapat dipakai dari komputer yang menjalankannya. Untuk Vercel, deploy Keycloak milik Anda sendiri ke host publik HTTPS, misalnya `https://auth.domain-anda.id`, dengan database persisten dan reverse proxy TLS. Jangan expose mode `start-dev` ke internet.
+Keycloak development di Compose memakai `http://localhost:8080` dan hanya untuk komputer lokal. Untuk production, deploy service Keycloak terpisah di project Railway yang sama dengan backend. Repo sudah menyediakan image production di `keycloak/Dockerfile`; image memakai mode `start`, PostgreSQL, dan proxy header Railway (bukan `start-dev`). Railway mendukung Dockerfile khusus melalui variabel `RAILWAY_DOCKERFILE_PATH` [Railway Dockerfile docs](https://docs.railway.com/builds/dockerfiles). Keycloak mensyaratkan konfigurasi hostname dan proxy yang benar saat berjalan di balik HTTPS proxy [Keycloak hostname docs](https://www.keycloak.org/server/hostname).
 
-1. Di Vercel **Settings > Environment Variables**, isi `REACT_APP_OAUTH_ISSUER=https://auth.domain-anda.id/realms/lex-integrity` dan `REACT_APP_OAUTH_CLIENT_ID=lex-integrity-web`, lalu redeploy frontend.
-2. Di Railway backend, isi `SSO_USERINFO_URL=https://auth.domain-anda.id/realms/lex-integrity/protocol/openid-connect/userinfo`, lalu redeploy backend.
-3. Pada Keycloak realm `lex-integrity` > Clients > `lex-integrity-web`, tambahkan `https://lex-integrity.vercel.app/login` pada **Valid redirect URIs** dan `https://lex-integrity.vercel.app` pada **Web origins**.
+1. Di Railway, tambahkan service dari repo Lex Integrity. Set root directory ke `/` dan service variable `RAILWAY_DOCKERFILE_PATH=keycloak/Dockerfile`.
+2. Hubungkan database PostgreSQL Railway ke service tersebut lewat **reference variables** (sesuaikan `Postgres` dengan nama service database Anda):
+   ```text
+   KC_DB_URL=jdbc:postgresql://${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}
+   KC_DB_USERNAME=${{Postgres.PGUSER}}
+   KC_DB_PASSWORD=${{Postgres.PGPASSWORD}}
+   KC_DB_SCHEMA=keycloak
+   KC_BOOTSTRAP_ADMIN_USERNAME=admin
+   KC_BOOTSTRAP_ADMIN_PASSWORD=<password-kuat-baru>
+   ```
+   Railway menyediakan variabel host, port, database, username, dan password untuk koneksi antarlayanan [Railway PostgreSQL docs](https://docs.railway.com/databases/postgresql).
+3. Deploy service, lalu di **Settings > Networking** buat domain publik dengan target port `8080`. Setelah Railway memberi domain HTTPS, set `KC_HOSTNAME=https://<domain-railway>` dan `KC_HOSTNAME_STRICT=true`, lalu redeploy.
+4. Di Vercel **Settings > Environment Variables**, set `REACT_APP_OAUTH_ISSUER=https://<domain-railway>/realms/lex-integrity` dan `REACT_APP_OAUTH_CLIENT_ID=lex-integrity-web`, lalu redeploy frontend.
+5. Di Railway backend, set `SSO_USERINFO_URL=https://<domain-railway>/realms/lex-integrity/protocol/openid-connect/userinfo`, lalu redeploy backend.
+6. Pada Keycloak realm `lex-integrity` > Clients > `lex-integrity-web`, tambahkan `https://lex-integrity.vercel.app/login` pada **Valid redirect URIs** dan `https://lex-integrity.vercel.app` pada **Web origins**.
 
-Jangan isi `REACT_APP_OAUTH_ISSUER` dengan `localhost` untuk production. Jika belum diatur, halaman login menampilkan pesan konfigurasi alih-alih membuka alamat lokal yang tidak tersedia bagi pengunjung.
+Realm diimpor saat startup pertama. Import otomatis melewati realm yang sudah ada; setelah deploy, ubah URL callback client lewat Admin Console sesuai domain Vercel. Jangan isi issuer production dengan `localhost`.
 
 Siap. Setelah step 2 & 3 deploy backend/frontend selesai, HP akan bisa login.
