@@ -17,6 +17,11 @@ const User = sequelize.define('User', {
     unique: true,
     allowNull: false
   },
+  oauth_sub: {
+    type: DataTypes.STRING(255),
+    unique: true,
+    allowNull: true
+  },
   password: {
     type: DataTypes.STRING(255),
     allowNull: false

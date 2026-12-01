@@ -4,6 +4,18 @@ Fokus: Ringkasan proyek, fitur utama, quick start, dan Panduan Scraping PDF Huku
 
 Platform analisis integritas hukum dan pelacak kontradiksi regulasi otomatis berbasis **MERN Stack** dan **Local LLM (100% Offline & Free)**. Sistem ini dirancang untuk memetakan hirarki aturan hukum Indonesia (UU, PP, Perpres, Perda) dari era awal hingga era Presiden Prabowo Subianto, mendeteksi celah diskresi (*abuse of power*), menganalisis dampak kebijakan, serta memberikan rekomendasi sanksi secara visual.
 
+## OAuth2/OIDC dan MFA lokal
+
+Lex Integrity menyediakan Keycloak milik sendiri untuk login OAuth2/OIDC. Untuk development:
+
+```bash
+docker compose up -d keycloak
+```
+
+Buka `http://localhost:8080`, login ke console dengan kredensial `KEYCLOAK_ADMIN` dan `KEYCLOAK_ADMIN_PASSWORD` dari `.env`, lalu pengguna dapat mendaftar pada realm `lex-integrity`. Realm dan client `lex-integrity-web` dimuat dari `keycloak/realm-lex-integrity.json`. Atur `REACT_APP_OAUTH_ISSUER`, `REACT_APP_OAUTH_CLIENT_ID`, dan `SSO_USERINFO_URL` di environment frontend/backend bila host atau port berbeda. Tambahkan URL callback aplikasi ke **Valid redirect URIs** pada Keycloak untuk production; gunakan HTTPS dan password admin/secret yang kuat.
+
+OAuth memakai Authorization Code + PKCE (S256); backend memvalidasi access token langsung ke endpoint userinfo Keycloak. MFA TOTP dapat diaktifkan dari halaman profil. Setelah aktif, login password maupun SSO akan meminta kode authenticator sebelum menerbitkan sesi Lex Integrity.
+
 ## Deploy Production
 
 - [Panduan deploy ke DomaiNesia Cloud VPS Lite](DEPLOY_DOMAINESIA.md)

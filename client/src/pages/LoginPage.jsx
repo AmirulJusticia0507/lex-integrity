@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Scale, Mail, Lock, Eye, EyeOff, LogIn, AlertCircle, Loader2, ShieldCheck, TrendingUp, FileText, Cpu, MessageCircle } from 'lucide-react';
 import CapCaptcha from '../components/auth/CapCaptcha';
 import { useAuth } from '../components/auth/AuthContext';
-import { goGoogleLogin, handleGoogleCallback } from '../components/auth/googleAuth';
+import { goOAuthLogin, handleGoogleCallback } from '../components/auth/googleAuth';
 import { apiUrl } from '../utils/http';
 import Swal from 'sweetalert2';
 
@@ -30,12 +30,13 @@ const LoginPage = () => {
   const [error, setError] = useState(null);
   const [online, setOnline] = useState(navigator.onLine);
   const [offlineSessionAvailable] = useState(() => Boolean(localStorage.getItem('lex_auth_user') && localStorage.getItem('lex_auth_token')));
-  const googleHandled = useRef(false);
+  const oauthHandled = useRef(false);
 
   // 2FA state (OTP WhatsApp)
   const [requires2fa, setRequires2fa] = useState(false);
   const [tempToken, setTempToken] = useState('');
   const [otpCode, setOtpCode] = useState('');
+  const [mfaMethod, setMfaMethod] = useState('otp');
   const [is2faLoading, setIs2faLoading] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
@@ -81,13 +82,21 @@ const LoginPage = () => {
 
   useEffect(() => {
     const code = searchParams.get('code');
-    if (!code || googleHandled.current) return;
-    googleHandled.current = true;
+    if (!code || oauthHandled.current) return;
+    const state = searchParams.get('state');
+    oauthHandled.current = true;
     setGoogleLoading(true);
     setError(null);
     (async () => {
       try {
-        const result = await handleGoogleCallback(code);
+        const result = await handleGoogleCallback(code, state);
+        if (result.status === 'requires_2fa') {
+          setRequires2fa(true);
+          setTempToken(result.temp_token);
+          setMfaMethod(result.mfa_method || 'otp');
+          setError(null);
+          return;
+        }
         if (result.status === 'success') {
           setAuth(result.token, result.user);
           goToDashboard();
@@ -127,7 +136,8 @@ const LoginPage = () => {
         if (data.data.requires_2fa) {
           setRequires2fa(true);
           setTempToken(data.data.temp_token);
-          setPhoneRequired(!!data.data.phone_required);
+          setMfaMethod(data.data.mfa_method || 'otp');
+          setPhoneRequired(data.data.mfa_method !== 'totp' && !!data.data.phone_required);
           setMaskedPhone(data.data.masked_phone || null);
           setOtpSent(false);
           setError(null);
@@ -213,7 +223,7 @@ const LoginPage = () => {
     }
     setIs2faLoading(true);
     try {
-      const response = await fetch(apiUrl('/api/auth/otp/verify'), {
+      const response = await fetch(apiUrl(mfaMethod === 'totp' ? '/api/auth/2fa/login' : '/api/auth/otp/verify'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ temp_token: tempToken, code: otpCode }),
@@ -309,9 +319,9 @@ const LoginPage = () => {
               </h2>
               <p className="text-sm text-gray-500 mt-1 dark:text-gray-400">
                 {requires2fa
-                  ? phoneRequired
-                    ? 'Lengkapi nomor WhatsApp Anda untuk menerima kode OTP.'
-                    : 'Masukkan kode OTP yang dikirim ke WhatsApp Anda.'
+                  ? mfaMethod === 'totp'
+                    ? 'Masukkan kode dari aplikasi authenticator Anda.'
+                    : phoneRequired ? 'Lengkapi nomor WhatsApp Anda untuk menerima kode OTP.' : 'Masukkan kode OTP yang dikirim ke kontak terdaftar.'
                   : 'Selamat datang kembali! Silakan masuk ke akun Anda.'}
               </p>
             </div>
@@ -347,7 +357,7 @@ const LoginPage = () => {
                   </div>
                 )}
 
-                <button
+                {mfaMethod !== 'totp' && <button
                   type="button"
                   onClick={handleSendOtp}
                   disabled={isSendingOtp || resendAfter > 0}
@@ -360,7 +370,7 @@ const LoginPage = () => {
                   ) : (
                     <><MessageCircle className="h-4 w-4" /> {otpSent ? 'Kirim Ulang OTP' : 'Kirim OTP ke WhatsApp'}</>
                   )}
-                </button>
+                </button>}
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1 dark:text-gray-300">
@@ -372,14 +382,14 @@ const LoginPage = () => {
                     onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     placeholder="000000"
                     required
-                    autoFocus={otpSent}
+                    autoFocus={mfaMethod === 'totp' || otpSent}
                     className="w-full px-4 py-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:border-gray-600 dark:text-gray-100 text-center text-2xl tracking-[0.5em] font-mono"
                     maxLength={6}
                   />
                 </div>
                 <button
                   type="submit"
-                  disabled={is2faLoading || !otpSent}
+                  disabled={is2faLoading || (mfaMethod !== 'totp' && !otpSent)}
                   className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {is2faLoading ? (
@@ -495,7 +505,7 @@ const LoginPage = () => {
 
             <button
               type="button"
-              onClick={goGoogleLogin}
+              onClick={goOAuthLogin}
               disabled={googleLoading || isLoading}
               className="w-full flex items-center justify-center gap-2 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
             >
@@ -506,8 +516,8 @@ const LoginPage = () => {
                 </>
               ) : (
                 <>
-                  <GoogleIcon />
-                  Login dengan akun Google
+                  <ShieldCheck className="h-4 w-4" />
+                  Login SSO Lex Integrity
                 </>
               )}
             </button>

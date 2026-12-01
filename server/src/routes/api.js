@@ -1355,6 +1355,18 @@ router.post('/auth/login', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Username atau password salah' });
     }
 
+    if (user.two_factor_enabled) {
+      const temp_token = jwt.sign(
+        { id: user.id, temp: true, purpose: 'otp' },
+        process.env.JWT_SECRET || 'your_jwt_secret_here_change_this_in_production',
+        { expiresIn: '5m' }
+      );
+      return res.json({
+        success: true,
+        data: { requires_2fa: true, temp_token, mfa_method: user.two_factor_secret ? 'totp' : 'otp' }
+      });
+    }
+
     const token = generateToken({ id: user.id, username: user.username, role: user.role });
 
     return res.json({
@@ -1619,17 +1631,45 @@ router.post('/auth/register', async (req, res) => {
   }
 });
 
-// POST /api/auth/sso - Sinkronisasi user SSO (Google via Keycloak) ke database lokal,
+// POST /api/auth/sso - Validasi access token Keycloak dan sinkronisasi identitas ke database lokal,
 // lalu terbitkan JWT lokal agar token konsisten dengan middleware authenticateToken.
 // Keamanan: role TIDAK diambil dari payload klien — user baru selalu 'user'.
 router.post('/auth/sso', async (req, res) => {
   try {
-    const { sub, email, preferred_username, name } = req.body || {};
+    const { access_token } = req.body || {};
+    if (!access_token || typeof access_token !== 'string' || access_token.length > 8192) {
+      return res.status(400).json({ success: false, error: 'Access token SSO wajib diisi' });
+    }
+    const userinfoUrl = process.env.SSO_USERINFO_URL || 'http://localhost:8080/realms/lex-integrity/protocol/openid-connect/userinfo';
+    let identityResponse;
+    try {
+      identityResponse = await fetch(userinfoUrl, {
+        headers: { Authorization: `Bearer ${access_token}` },
+        signal: AbortSignal.timeout(5000)
+      });
+    } catch {
+      return res.status(503).json({ success: false, error: 'Penyedia OAuth2 tidak dapat dihubungi.' });
+    }
+    if (!identityResponse.ok) {
+      return res.status(401).json({ success: false, error: 'Token OAuth2 tidak valid atau kedaluwarsa.' });
+    }
+    const identity = await identityResponse.json();
+    const { sub, email, preferred_username, name, email_verified } = identity;
     if (!sub || !email || !String(email).includes('@')) {
       return res.status(400).json({ success: false, error: 'Data SSO tidak valid (sub & email wajib)' });
     }
 
-    let user = await User.findOne({ where: { email } });
+    let user = await User.findOne({ where: { oauth_sub: sub } });
+    if (!user) {
+      user = await User.findOne({ where: { email } });
+      if (user && email_verified !== true) {
+        return res.status(409).json({ success: false, error: 'Email belum diverifikasi. Verifikasi email di Keycloak untuk menautkan ke akun yang sudah ada.' });
+      }
+      if (user && !user.oauth_sub) {
+        user.oauth_sub = sub;
+        await user.save();
+      }
+    }
     let created = false;
     if (!user) {
       const base = String(preferred_username || name || email.split('@')[0])
@@ -1644,11 +1684,21 @@ router.post('/auth/sso', async (req, res) => {
       user = await User.create({
         username,
         email,
+        oauth_sub: sub,
         // Password acak yang tidak dapat ditebak — akun SSO tidak bisa dibobol lewat login biasa
         password: crypto.randomBytes(32).toString('hex'),
         role: 'user'
       });
       created = true;
+    }
+
+    if (user.two_factor_enabled) {
+      const temp_token = jwt.sign(
+        { id: user.id, temp: true, purpose: 'otp' },
+        process.env.JWT_SECRET || 'your_jwt_secret_here_change_this_in_production',
+        { expiresIn: '5m' }
+      );
+      return res.json({ success: true, data: { requires_2fa: true, temp_token, mfa_method: user.two_factor_secret ? 'totp' : 'otp' } });
     }
 
     const token = generateToken({ id: user.id, username: user.username, role: user.role });
@@ -2332,8 +2382,25 @@ async function verifyLoginOtp(decoded, code) {
 
   // Prioritas 2: TOTP authenticator (dipakai bila user mengaktifkan 2FA via Profil)
   if (user.two_factor_enabled && user.two_factor_secret) {
+    const windowExpired = !user.otp_sent_at || Date.now() - new Date(user.otp_sent_at).getTime() > OTP_TTL_MS;
+    if (windowExpired) {
+      user.otp_attempts = 0;
+      user.otp_sent_at = new Date();
+    }
+    if (user.otp_attempts >= OTP_MAX_ATTEMPTS) {
+      await user.save();
+      return { ok: false, status: 429, error: 'Terlalu banyak percobaan kode. Coba lagi beberapa menit.' };
+    }
     const isValid = await authenticator.verify({ token: code, secret: user.two_factor_secret });
-    if (!isValid) return { ok: false, status: 400, error: 'Kode OTP tidak valid' };
+    if (!isValid) {
+      user.otp_attempts += 1;
+      await user.save();
+      const status = user.otp_attempts >= OTP_MAX_ATTEMPTS ? 429 : 400;
+      return { ok: false, status, error: status === 429 ? 'Terlalu banyak percobaan kode. Coba lagi beberapa menit.' : `Kode OTP salah. Sisa percobaan: ${OTP_MAX_ATTEMPTS - user.otp_attempts}.` };
+    }
+    user.otp_attempts = 0;
+    user.otp_sent_at = null;
+    await user.save();
     return { ok: true, user };
   }
 

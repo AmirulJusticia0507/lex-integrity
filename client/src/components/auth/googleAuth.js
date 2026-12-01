@@ -1,95 +1,71 @@
 import { apiUrl } from '../../utils/http';
 
-const keycloakBase =
-  process.env.REACT_APP_SSO_KEYCLOAK_BASE ||
-  'https://sso.jogjaprov.go.id/realms/aptika/protocol/openid-connect';
-const clientId = process.env.REACT_APP_SSO_CLIENT_ID || 'portal';
-const scope = process.env.REACT_APP_SSO_SCOPE || 'openid profile email';
+const issuer = process.env.REACT_APP_OAUTH_ISSUER || 'http://localhost:8080/realms/lex-integrity';
+const clientId = process.env.REACT_APP_OAUTH_CLIENT_ID || 'lex-integrity-web';
+const redirectUri = () => new URL('/login', window.location.origin).toString();
+const STATE_KEY = 'lex_oauth_state';
+const VERIFIER_KEY = 'lex_oauth_verifier';
 
-export const getLoginRedirectUri = () => {
-  if (typeof window !== 'undefined') {
-    return new URL('/login', window.location.origin).toString();
-  }
-  return '';
-};
-
-export function goGoogleLogin() {
-  const params = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: getLoginRedirectUri(),
-    response_type: 'code',
-    scope,
-    kc_idp_hint: 'google'
-  });
-  window.location.href = `${keycloakBase}/auth?${params.toString()}`;
+function base64Url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function handleGoogleCallback(code) {
+export async function goOAuthLogin() {
+  const state = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64Url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  sessionStorage.setItem(STATE_KEY, state);
+  sessionStorage.setItem(VERIFIER_KEY, verifier);
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri(),
+    response_type: 'code',
+    scope: 'openid profile email',
+    state,
+    code_challenge: challenge,
+    code_challenge_method: 'S256'
+  });
+  window.location.assign(`${issuer}/protocol/openid-connect/auth?${params}`);
+}
+
+export async function handleGoogleCallback(code, returnedState) {
+  const expectedState = sessionStorage.getItem(STATE_KEY);
+  const verifier = sessionStorage.getItem(VERIFIER_KEY);
+  sessionStorage.removeItem(STATE_KEY);
+  sessionStorage.removeItem(VERIFIER_KEY);
+  if (!expectedState || !returnedState || returnedState !== expectedState || !verifier) {
+    return { status: 'error', message: 'Validasi OAuth gagal. Silakan mulai login lagi.' };
+  }
+
   const body = new URLSearchParams({
     code,
     grant_type: 'authorization_code',
     client_id: clientId,
-    redirect_uri: getLoginRedirectUri()
+    redirect_uri: redirectUri(),
+    code_verifier: verifier
   });
 
-  const resp = await fetch(`${keycloakBase}/token`, {
+  const tokenResponse = await fetch(`${issuer}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString()
+    body
   });
-  const tokenData = await resp.json();
-
-  const msg = String(tokenData?.message || tokenData?.error_description || tokenData?.error || '').toLowerCase();
-  if (msg.includes('akun telah ada')) {
-    return { status: 'exists' };
+  const tokenData = await tokenResponse.json();
+  if (!tokenResponse.ok || !tokenData.access_token) {
+    return { status: 'error', message: tokenData.error_description || 'Login OAuth2 gagal.' };
   }
 
-  if (!resp.ok || !tokenData?.access_token) {
-    return { status: 'error', message: tokenData?.error_description || 'Login Google gagal: access_token tidak ditemukan.' };
-  }
-
-  const userinfoRes = await fetch(`${keycloakBase}/userinfo`, {
-    headers: { Authorization: `Bearer ${tokenData.access_token}` }
+  const response = await fetch(apiUrl('/api/auth/sso'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ access_token: tokenData.access_token })
   });
-  if (!userinfoRes.ok) {
-    return { status: 'error', message: 'Login Google gagal: tidak dapat mengambil profil pengguna.' };
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    return { status: 'error', message: result.error || 'Server menolak login SSO.' };
   }
-  const userinfo = await userinfoRes.json();
-
-  // Tukar identitas SSO dengan sesi lokal (JWT internal) agar token
-  // konsisten dengan middleware authenticateToken di backend.
-  try {
-    const ssoRes = await fetch(apiUrl('/api/auth/sso'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        sub: userinfo.sub,
-        email: userinfo.email,
-        preferred_username: userinfo.preferred_username,
-        name: userinfo.name
-      })
-    });
-    const ssoData = await ssoRes.json();
-    if (ssoRes.ok && ssoData.success) {
-      return {
-        status: 'success',
-        token: ssoData.data.token,
-        user: ssoData.data.user
-      };
-    }
-    return { status: 'error', message: ssoData.error || 'Login Google gagal: sinkronisasi akun ditolak server.' };
-  } catch {
-    // Backend tidak terjangkau -> fallback ke profil Keycloak apa adanya
-    return {
-      status: 'success',
-      token: tokenData.access_token,
-      user: {
-        id: userinfo.sub,
-        username: userinfo.preferred_username || userinfo.name || 'pengguna_sso',
-        email: userinfo.email || '',
-        role: 'user',
-        name: userinfo.name || userinfo.preferred_username
-      }
-    };
-  }
+  return result.data.requires_2fa
+    ? { status: 'requires_2fa', ...result.data }
+    : { status: 'success', token: result.data.token, user: result.data.user };
 }

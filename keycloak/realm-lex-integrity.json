@@ -1,0 +1,42 @@
+{
+  "realm": "lex-integrity",
+  "enabled": true,
+  "displayName": "Lex Integrity",
+  "registrationAllowed": true,
+  "resetPasswordAllowed": true,
+  "rememberMe": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "verifyEmail": false,
+  "clients": [
+    {
+      "clientId": "lex-integrity-web",
+      "name": "Lex Integrity Web",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "pkce.code.challenge.method": "S256",
+      "redirectUris": [
+        "http://localhost:8801/login",
+        "http://127.0.0.1:8801/login"
+      ],
+      "webOrigins": [
+        "http://localhost:8801",
+        "http://127.0.0.1:8801"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "roles": {
+    "realm": [
+      { "name": "user", "description": "Lex Integrity user" },
+      { "name": "admin", "description": "Lex Integrity administrator" }
+    ]
+  }
+}

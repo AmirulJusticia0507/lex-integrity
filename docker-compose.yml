@@ -43,6 +43,23 @@ services:
       timeout: 10s
       retries: 5
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3
+    container_name: lex-integrity-keycloak
+    restart: unless-stopped
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-change-this-keycloak-password}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./keycloak/realm-lex-integrity.json:/opt/keycloak/data/import/lex-integrity-realm.json:ro
+      - keycloak_data:/opt/keycloak/data
+    networks:
+      - lex-network
+
   # Optional: Local LLM service (if using Ollama directly)
   # ollama:
   #   image: ollama/ollama:latest
@@ -74,6 +91,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       REDIS_URL: redis://:${REDIS_PASSWORD:-redispass}@redis:6379
       JWT_SECRET: ${JWT_SECRET:-your_jwt_secret_here}
+      SSO_USERINFO_URL: http://keycloak:8080/realms/lex-integrity/protocol/openid-connect/userinfo
     expose:
       - "3000"
     depends_on:
@@ -186,6 +204,7 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  keycloak_data:
   # ollama_data:
   # grafana_data:
 

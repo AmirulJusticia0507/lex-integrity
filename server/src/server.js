@@ -206,6 +206,7 @@ const startServer = async () => {
     
     await sequelize.sync();
     const userColumns = [
+      'ADD COLUMN IF NOT EXISTS oauth_sub VARCHAR(255) UNIQUE',
       'ADD COLUMN IF NOT EXISTS phone VARCHAR(20)',
       'ADD COLUMN IF NOT EXISTS profile_photo TEXT',
       'ADD COLUMN IF NOT EXISTS profile_photo_size INTEGER DEFAULT 64',
