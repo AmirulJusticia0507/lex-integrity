@@ -156,6 +156,15 @@ const LoginPage = () => {
     }
   };
 
+  const startOAuthLogin = async () => {
+    setError(null);
+    try {
+      await goOAuthLogin();
+    } catch (err) {
+      setError(err.message || 'OAuth2 belum dikonfigurasi untuk deployment ini.');
+    }
+  };
+
   const continueOffline = () => {
     if (!offlineSessionAvailable) return;
     navigate('/', { replace: true });
@@ -505,7 +514,7 @@ const LoginPage = () => {
 
             <button
               type="button"
-              onClick={goOAuthLogin}
+              onClick={startOAuthLogin}
               disabled={googleLoading || isLoading}
               className="w-full flex items-center justify-center gap-2 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
             >

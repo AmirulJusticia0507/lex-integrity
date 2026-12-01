@@ -48,4 +48,14 @@ DATABASE_URL=xxx npm run seed --prefix server
 ```
 
 ---
-Siap. Setelah step 2 & 3 selesai, HP akan bisa login.
+## OAuth2/Keycloak produksi
+
+Keycloak development di Compose memakai `http://localhost:8080` dan hanya dapat dipakai dari komputer yang menjalankannya. Untuk Vercel, deploy Keycloak milik Anda sendiri ke host publik HTTPS, misalnya `https://auth.domain-anda.id`, dengan database persisten dan reverse proxy TLS. Jangan expose mode `start-dev` ke internet.
+
+1. Di Vercel **Settings > Environment Variables**, isi `REACT_APP_OAUTH_ISSUER=https://auth.domain-anda.id/realms/lex-integrity` dan `REACT_APP_OAUTH_CLIENT_ID=lex-integrity-web`, lalu redeploy frontend.
+2. Di Railway backend, isi `SSO_USERINFO_URL=https://auth.domain-anda.id/realms/lex-integrity/protocol/openid-connect/userinfo`, lalu redeploy backend.
+3. Pada Keycloak realm `lex-integrity` > Clients > `lex-integrity-web`, tambahkan `https://lex-integrity.vercel.app/login` pada **Valid redirect URIs** dan `https://lex-integrity.vercel.app` pada **Web origins**.
+
+Jangan isi `REACT_APP_OAUTH_ISSUER` dengan `localhost` untuk production. Jika belum diatur, halaman login menampilkan pesan konfigurasi alih-alih membuka alamat lokal yang tidak tersedia bagi pengunjung.
+
+Siap. Setelah step 2 & 3 deploy backend/frontend selesai, HP akan bisa login.

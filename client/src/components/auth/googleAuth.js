@@ -1,10 +1,18 @@
 import { apiUrl } from '../../utils/http';
 
-const issuer = process.env.REACT_APP_OAUTH_ISSUER || 'http://localhost:8080/realms/lex-integrity';
+const configuredIssuer = process.env.REACT_APP_OAUTH_ISSUER;
 const clientId = process.env.REACT_APP_OAUTH_CLIENT_ID || 'lex-integrity-web';
 const redirectUri = () => new URL('/login', window.location.origin).toString();
 const STATE_KEY = 'lex_oauth_state';
 const VERIFIER_KEY = 'lex_oauth_verifier';
+
+function getIssuer() {
+  if (configuredIssuer) return configuredIssuer.replace(/\/$/, '');
+  if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+    return 'http://localhost:8080/realms/lex-integrity';
+  }
+  throw new Error('OAuth2 production belum dikonfigurasi. Atur REACT_APP_OAUTH_ISSUER ke URL Keycloak Lex Integrity.');
+}
 
 function base64Url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -12,6 +20,7 @@ function base64Url(bytes) {
 }
 
 export async function goOAuthLogin() {
+  const issuer = getIssuer();
   const state = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = base64Url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
@@ -30,6 +39,7 @@ export async function goOAuthLogin() {
 }
 
 export async function handleGoogleCallback(code, returnedState) {
+  const issuer = getIssuer();
   const expectedState = sessionStorage.getItem(STATE_KEY);
   const verifier = sessionStorage.getItem(VERIFIER_KEY);
   sessionStorage.removeItem(STATE_KEY);
