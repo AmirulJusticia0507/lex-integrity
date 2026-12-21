@@ -497,10 +497,23 @@ const LoginPage = () => {
             </form>
             )}
 
-            {!requires2fa && offlineSessionAvailable && (
+            {!requires2fa && (
               <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-900/20">
-                <p className="text-sm text-amber-800 dark:text-amber-200">{online ? 'Sesi login tersimpan di browser ini.' : 'Koneksi offline. Lanjutkan dengan sesi tersimpan untuk membaca data lokal.'}</p>
-                <button type="button" onClick={continueOffline} className="mt-2 w-full rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">{online ? 'Lanjutkan dengan sesi tersimpan' : 'Lanjutkan offline'}</button>
+                <p className="text-sm text-amber-800 dark:text-amber-200">
+                  {offlineSessionAvailable
+                    ? online
+                      ? 'Sesi login tersimpan di browser ini. Anda dapat membuka data yang sudah tersedia di perangkat.'
+                      : 'Koneksi offline. Anda dapat membuka data yang sudah tersedia di perangkat.'
+                    : 'Login offline tersedia setelah Anda berhasil login online di browser ini.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={continueOffline}
+                  disabled={!offlineSessionAvailable}
+                  className="mt-2 w-full rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {online ? 'Lanjutkan dengan sesi tersimpan' : 'Login offline'}
+                </button>
               </div>
             )}
 
