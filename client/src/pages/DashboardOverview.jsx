@@ -16,6 +16,7 @@ const DashboardOverview = () => {
   const [actionState, setActionState] = useState({ loading: null, message: null, error: null });
   const [scrapeModalOpen, setScrapeModalOpen] = useState(false);
   const [selectedSource, setSelectedSource] = useState('sleman');
+  const [customScrapeUrl, setCustomScrapeUrl] = useState('');
 
   const scrapeSources = [
     {
@@ -56,6 +57,14 @@ const DashboardOverview = () => {
       description: 'Metadata produk hukum dari jdih.kpk.go.id',
       endpoint: '/api/actions/scrape',
       body: { source: 'generic', sources: ['https://jdih.kpk.go.id/'] },
+      available: true,
+    },
+    {
+      id: 'custom',
+      title: 'Sumber Custom',
+      description: 'Masukkan URL website yang memuat daftar peraturan',
+      endpoint: '/api/actions/scrape',
+      body: {},
       available: true,
     },
   ];
@@ -145,17 +154,69 @@ const DashboardOverview = () => {
     const source = scrapeSources.find(item => item.id === selectedSource);
     if (!source || !source.available) return;
 
+    let requestBody = source.body;
+    if (source.id === 'custom') {
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(/^https?:\/\//i.test(customScrapeUrl.trim()) ? customScrapeUrl.trim() : `https://${customScrapeUrl.trim()}`);
+      } catch {
+        setActionState({ loading: null, message: null, error: 'Masukkan URL website yang valid.' });
+        return;
+      }
+      if (!['http:', 'https:'].includes(parsedUrl.protocol) || !parsedUrl.hostname.includes('.')) {
+        setActionState({ loading: null, message: null, error: 'URL harus menggunakan HTTP atau HTTPS dan memiliki nama domain yang valid.' });
+        return;
+      }
+      requestBody = { source: 'generic', sources: [parsedUrl.toString()] };
+    }
+
     setActionState({ loading: 'scrape', message: null, error: null });
     try {
       const res = await authFetch(source.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(source.body),
+        body: JSON.stringify(requestBody),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Scraping gagal dijadwalkan');
       setScrapeModalOpen(false);
-      setActionState({ loading: null, message: data.message || `Scraping ${source.title} dijadwalkan`, error: null });
+      const jobId = data.data?.job_id;
+      if (!jobId || source.id === 'sleman' || source.id === 'kpu' || source.id === 'jogja') {
+        setActionState({ loading: null, message: data.message || `Scraping ${source.title} dijadwalkan`, error: null });
+        return;
+      }
+
+      setActionState({ loading: 'scrape', message: `${source.title}: scraping berjalan di latar belakang...`, error: null });
+      const pollStatus = async (attempt = 0) => {
+        if (attempt >= 180) {
+          setActionState({ loading: null, message: 'Scraping masih berjalan. Silakan periksa kembali nanti di Explorer.', error: null });
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        try {
+          const statusResponse = await authFetch(`/api/actions/scrape-status/${encodeURIComponent(jobId)}`);
+          const statusData = await statusResponse.json();
+          if (!statusResponse.ok || !statusData.success) throw new Error(statusData.error || 'Status scraping tidak dapat dibaca.');
+          if (statusData.data.status === 'completed') {
+            const result = statusData.data.result || {};
+            setActionState({
+              loading: null,
+              message: `Scraping ${source.title} selesai: ${result.imported || 0} data masuk dari ${result.found || 0} ditemukan.`,
+              error: null,
+            });
+            return;
+          }
+          if (statusData.data.status === 'failed') {
+            setActionState({ loading: null, message: null, error: `Scraping gagal: ${statusData.data.error || 'Terjadi kesalahan.'}` });
+            return;
+          }
+          setActionState({ loading: 'scrape', message: `${source.title}: scraping berjalan di latar belakang...`, error: null });
+          pollStatus(attempt + 1);
+        } catch (pollError) {
+          setActionState({ loading: null, message: null, error: `Tidak dapat memantau scraping: ${pollError.message}` });
+        }
+      };
+      pollStatus();
     } catch (error) {
       setActionState({ loading: null, message: null, error: error.message });
     }
@@ -376,7 +437,19 @@ const DashboardOverview = () => {
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{source.description}</p>
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{source.description}</p>
+                  {source.id === 'custom' && selectedSource === 'custom' && (
+                    <input
+                      type="url"
+                      value={customScrapeUrl}
+                      onChange={(event) => setCustomScrapeUrl(event.target.value)}
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
+                      placeholder="https://contoh.go.id/peraturan"
+                      aria-label="URL sumber scraping custom"
+                      className="mt-3 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                    />
+                  )}
                   </div>
                 </label>
               ))}
@@ -393,7 +466,7 @@ const DashboardOverview = () => {
               <button
                 type="button"
                 onClick={runScrapeSource}
-                disabled={actionState.loading === 'scrape' || !scrapeSources.find(item => item.id === selectedSource)?.available}
+                disabled={actionState.loading === 'scrape' || !scrapeSources.find(item => item.id === selectedSource)?.available || (selectedSource === 'custom' && !customScrapeUrl.trim())}
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {actionState.loading === 'scrape' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}

@@ -992,13 +992,35 @@ router.post('/actions/scrape', authenticateToken, async (req, res) => {
         lockedSources.push(src);
       }
 
-      await CrawlerService.queueScheduledScrape(sources, batchId);
+      const job = await CrawlerService.queueScheduledScrape(sources, batchId);
       res.json({
         success: true,
         message: 'Scraping telah dijadwalkan',
-        data: { batch_id: batchId, status: 'queued' }
+        data: { batch_id: batchId, job_id: String(job.id), status: 'queued' }
       });
     }
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// GET /api/actions/scrape-status/:jobId - Status dan hasil job scraping
+router.get('/actions/scrape-status/:jobId', authenticateToken, async (req, res) => {
+  try {
+    const job = await CrawlerService.queue.getJob(req.params.jobId);
+    if (!job || job.name !== 'scrape-batch') {
+      return res.status(404).json({ success: false, error: 'Job scraping tidak ditemukan atau sudah kedaluwarsa.' });
+    }
+    const state = await job.getState();
+    res.json({
+      success: true,
+      data: {
+        job_id: String(job.id),
+        status: state,
+        result: state === 'completed' ? job.returnvalue : null,
+        error: state === 'failed' ? job.failedReason : null,
+      },
+    });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

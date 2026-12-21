@@ -52,7 +52,9 @@ class CrawlerService {
         const { runScraper } = await import('../utils/scraper.js');
         const results = await runScraper(scraper_config);
         
-        return { success: true, results, batch_id };
+        const imported = results.reduce((total, result) => total + (Number(result.imported) || 0), 0);
+        const found = results.reduce((total, result) => total + (Number(result.found) || 0), 0);
+        return { success: true, results, imported, found, batch_id };
       } catch (error) {
         console.error('Scraper batch failed:', error);
         throw error;
