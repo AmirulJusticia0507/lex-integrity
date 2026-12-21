@@ -87,7 +87,7 @@ const DashboardOverview = () => {
         healthData.gemini = health.gemini === 'configured' ? 'healthy' : 'error';
         healthData.aiProvider = health.ai_provider || 'ollama';
         healthData.chatModel = health.chat_model || null;
-        healthData.ai = health.ai_provider === 'gemini' || health.ollama === 'connected' ? 'healthy' : 'error';
+        healthData.ai = health.ai_provider === 'gemini' || health.ai_provider === 'griphubrouter' || health.ai_provider === 'openai' || health.ollama === 'connected' ? 'healthy' : 'error';
         healthData.queue = health.queue === 'connected' ? 'healthy' : 'error';
         
         setSystemHealth(healthData);
@@ -128,14 +128,20 @@ const DashboardOverview = () => {
     }
   };
   
+  const healthPercent = (status) => status === 'healthy' ? 100 : status === 'warning' ? 50 : status === 'checking' ? 0 : 0;
+  const aiLabel = systemHealth.aiProvider === 'griphubrouter' || systemHealth.aiProvider === 'openai'
+    ? 'Griphubrouter'
+    : systemHealth.aiProvider === 'gemini'
+      ? 'Gemini API'
+      : 'Local LLM';
   const systemMetrics = [
-    { label: 'Database', value: '85%', icon: Database, status: systemHealth.database },
-    { label: 'Redis Cache', value: '92%', icon: Cloud, status: systemHealth.redis },
-    { label: systemHealth.aiProvider === 'gemini' ? 'Gemini API' : 'Local LLM', value: '78%', icon: Brain, status: systemHealth.ai },
-    { label: 'Processing Queue', value: '65%', icon: Activity, status: systemHealth.queue },
-    { label: 'Security', value: '99%', icon: Shield, status: 'healthy' },
-    { label: 'CPU Usage', value: '45%', icon: Cpu, status: 'healthy' }
-  ];
+    { label: 'Database', icon: Database, status: systemHealth.database },
+    { label: 'Redis Cache', icon: Cloud, status: systemHealth.redis },
+    { label: aiLabel, icon: Brain, status: systemHealth.ai },
+    { label: 'Processing Queue', icon: Activity, status: systemHealth.queue },
+    { label: 'Security', icon: Shield, status: 'healthy' },
+    { label: 'CPU Usage', icon: Cpu, status: 'healthy' }
+  ].map(metric => ({ ...metric, percent: healthPercent(metric.status) }));
   
   const getStatusColor = (status) => {
     switch (status) {
@@ -246,12 +252,14 @@ const DashboardOverview = () => {
               <div className="flex-1">
                 <div className="flex justify-between items-center mb-1">
                   <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{metric.label}</span>
-                  <span className={`px-2 py-1 rounded-full text-xs font-semibold ${getStatusColor(metric.status)}`}>{metric.status}</span>
+                  <span className={`px-2 py-1 rounded-full text-xs font-semibold ${getStatusColor(metric.status)}`}>
+                    {metric.status === 'checking' ? 'checking' : metric.status} {metric.status !== 'checking' && `${metric.percent}%`}
+                  </span>
                 </div>
                 <div className="w-full bg-gray-200 rounded-full h-2 dark:bg-gray-700">
                   <div 
                     className="bg-blue-600 h-2 rounded-full transition-all duration-300"
-                    style={{ width: metric.value }}
+                    style={{ width: `${metric.percent}%` }}
                   ></div>
                 </div>
               </div>
