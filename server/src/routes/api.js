@@ -619,8 +619,8 @@ router.post('/chat', authenticateToken, async (req, res) => {
     // Build system message & prompt
     const baseSystemPrompt = selectAgentSystemPrompt(`${message} ${rule_title || ''}`);
     const systemPrompt = extraContext
-      ? `${baseSystemPrompt}\nJika ada KONTEKS REGULASI UTAMA, jadikan peraturan itu fokus utama jawaban. Analisis harus merujuk pada kode, judul, dan isi regulasi tersebut. Jangan mengalihkan fokus ke peraturan lain kecuali sebagai pembanding singkat atau jika user memintanya.`
-      : baseSystemPrompt;
+      ? `${baseSystemPrompt}\nJika ada KONTEKS REGULASI UTAMA, jadikan peraturan itu fokus utama jawaban. Analisis harus merujuk pada kode, judul, dan isi regulasi tersebut. Jangan mengalihkan fokus ke peraturan lain kecuali sebagai pembanding singkat atau jika user memintanya.\nBerikan jawaban yang lengkap dan cukup panjang: jelaskan konteks, dasar aturan, analisis bertahap, implikasi praktis, dan kesimpulan. Gunakan subjudul dan poin bila membantu. Jangan mengulang isi yang sama; jika bukti/konteks tidak cukup, nyatakan batasnya dengan jelas.`
+      : `${baseSystemPrompt}\nBerikan jawaban yang lengkap dan cukup panjang: jelaskan konteks, alasan, implikasi praktis, dan kesimpulan. Gunakan subjudul dan poin bila membantu. Jangan mengulang isi yang sama; jika informasi tidak cukup, nyatakan batasnya dengan jelas.`;
 
     const chatMessages = [
       { role: 'system', content: systemPrompt }
@@ -649,7 +649,7 @@ router.post('/chat', authenticateToken, async (req, res) => {
           systemPrompt,
           messages: chatMessages,
           temperature: parseFloat(process.env.OPENAI_TEMPERATURE || process.env.OLLAMA_TEMPERATURE) || 0.2,
-          maxTokens: parseInt(process.env.OPENAI_MAX_TOKENS || '2048', 10),
+          maxTokens: parseInt(process.env.OPENAI_MAX_TOKENS || '8192', 10),
           responseFormat: { type: 'text' },
         });
         rawContent = openAIResponse.text;
