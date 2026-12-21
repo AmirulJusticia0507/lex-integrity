@@ -24,7 +24,7 @@ export function getOpenAIClient() {
 }
 
 export function getAgentModel() {
-  return process.env.OPENAI_AGENT_MODEL || 'gpt-4o-mini';
+  return process.env.OPENAI_AGENT_MODEL || 'deepseek-v4.1-flash';
 }
 
 export function getEmbeddingModel() {

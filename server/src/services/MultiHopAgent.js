@@ -14,6 +14,7 @@ import {
 } from '../utils/schemaValidator.js';
 import { createOllamaClient } from '../config/ollama.js';
 import { generateGeminiResponse, hasGemini } from '../config/gemini.js';
+import { generateOpenAIResponse, hasOpenAI } from '../config/openai.js';
 
 const ollama = createOllamaClient();
 
@@ -135,6 +136,16 @@ function buildContext(chunks) {
 }
 
 async function llmGenerate(prompt, format = 'json', options = {}) {
+  if (hasOpenAI()) {
+    const response = await generateOpenAIResponse({
+      systemPrompt: SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: prompt }],
+      temperature: options.temperature ?? 0.15,
+      maxTokens: parseInt(process.env.OPENAI_MAX_TOKENS || '4096', 10),
+      responseFormat: format === 'json' ? { type: 'json_object' } : { type: 'text' },
+    });
+    return response.text || '';
+  }
   if (hasGemini()) {
     const response = await generateGeminiResponse({
       systemPrompt: SYSTEM_PROMPT,

@@ -34,6 +34,7 @@ import { politeFetch } from '../utils/crawlerPolicy.js';
 import { getBullRedisConfig } from '../config/redis.js';
 import { fetchOllama } from '../config/ollama.js';
 import { generateGeminiResponse, getGeminiModel, hasGemini } from '../config/gemini.js';
+import { generateOpenAIResponse, getAgentModel, hasOpenAI } from '../config/openai.js';
 import { selectAgentSystemPrompt } from '../config/prompts.js';
 import { buildHierarchy } from '../utils/hierarchy.js';
 import { chunkByPasal, extractPasalReferences } from '../utils/chunking.js';
@@ -567,9 +568,11 @@ router.post('/chat', authenticateToken, async (req, res) => {
       });
     }
     
-    const modelName = hasGemini()
-      ? getGeminiModel()
-      : process.env.OLLAMA_AGENT_MODEL || process.env.OLLAMA_MODEL || 'lex-integrity-agent:latest';
+    const modelName = hasOpenAI()
+      ? getAgentModel()
+      : hasGemini()
+        ? getGeminiModel()
+        : process.env.OLLAMA_AGENT_MODEL || process.env.OLLAMA_MODEL || 'lex-integrity-agent:latest';
 
     // RAG context: Cari pasal dari PostgreSQL jika ada rule_id atau dari pencarian kata kunci
     let extraContext = '';
@@ -641,7 +644,16 @@ router.post('/chat', authenticateToken, async (req, res) => {
 
     let rawContent;
     try {
-      if (hasGemini()) {
+      if (hasOpenAI()) {
+        const openAIResponse = await generateOpenAIResponse({
+          systemPrompt,
+          messages: chatMessages,
+          temperature: parseFloat(process.env.OPENAI_TEMPERATURE || process.env.OLLAMA_TEMPERATURE) || 0.2,
+          maxTokens: parseInt(process.env.OPENAI_MAX_TOKENS || '2048', 10),
+          responseFormat: { type: 'text' },
+        });
+        rawContent = openAIResponse.text;
+      } else if (hasGemini()) {
         const geminiResponse = await generateGeminiResponse({
           systemPrompt,
           messages: chatMessages,
@@ -672,9 +684,11 @@ router.post('/chat', authenticateToken, async (req, res) => {
     } catch (modelError) {
       return res.status(503).json({
         success: false,
-        error: hasGemini()
-          ? 'Gemini API belum tersedia dari server backend.'
-          : 'Ollama / Lex Integrity Agent belum tersedia dari server backend.',
+        error: hasOpenAI()
+          ? 'OpenAI-compatible API belum tersedia dari server backend.'
+          : hasGemini()
+            ? 'Gemini API belum tersedia dari server backend.'
+            : 'Ollama / Lex Integrity Agent belum tersedia dari server backend.',
         details: process.env.NODE_ENV === 'development' ? modelError.message : undefined
       });
     }
